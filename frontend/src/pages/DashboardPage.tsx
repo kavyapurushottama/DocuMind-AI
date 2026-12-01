@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { getDashboardStats, listDocuments, uploadDocument, deleteDocument } from "../api/documents";
+import { getDashboardStats, listDocuments, uploadDocument, deleteDocument, retryDocument } from "../api/documents";
 import { listConversations, pinConversation, deleteConversation } from "../api/chat";
 import { useAuth } from "../hooks/useAuth";
 import DocumentCard from "../components/DocumentCard";
@@ -116,12 +116,35 @@ export default function DashboardPage() {
 
   const deleteMutation = useMutation({
     mutationFn: deleteDocument,
-    onSuccess: () => {
+    onSuccess: (_data, deletedId) => {
+      queryClient.setQueryData(["documents"], (old: any[] | undefined) =>
+        old ? old.filter((d) => d.id !== deletedId) : old
+      );
       queryClient.invalidateQueries({ queryKey: ["documents"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
     },
+    onError: (err: any, deletedId) => {
+      if (err?.response?.status === 404) {
+        queryClient.setQueryData(["documents"], (old: any[] | undefined) =>
+          old ? old.filter((d) => d.id !== deletedId) : old
+        );
+        queryClient.invalidateQueries({ queryKey: ["documents"] });
+        queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+        return;
+      }
+      setError(err?.response?.data?.detail || "Failed to delete document. Please try again.");
+    },
+  });
+
+  const retryMutation = useMutation({
+    mutationFn: retryDocument,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["documents"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      setError("");
+    },
     onError: (err: any) => {
-      alert(err?.response?.data?.detail || "Failed to delete document. Please try again.");
+      setError(err?.response?.data?.detail || "Failed to retry processing. Please try again.");
     },
   });
 
@@ -251,7 +274,14 @@ export default function DashboardPage() {
           ) : documents?.length ? (
             <div className="space-y-3">
               {documents.map((doc) => (
-                <DocumentCard key={doc.id} doc={doc} onDelete={(id) => deleteMutation.mutate(id)} />
+                <DocumentCard
+                  key={doc.id}
+                  doc={doc}
+                  onDelete={(id) => deleteMutation.mutate(id)}
+                  onRetry={(id) => retryMutation.mutate(id)}
+                  isDeleting={deleteMutation.isPending && deleteMutation.variables === doc.id}
+                  isRetrying={retryMutation.isPending && retryMutation.variables === doc.id}
+                />
               ))}
             </div>
           ) : (

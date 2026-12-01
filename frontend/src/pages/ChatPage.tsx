@@ -293,18 +293,35 @@ export default function ChatPage() {
     }
   };
 
+  /* Clear stale documentId in URL if that document was deleted */
+  useEffect(() => {
+    if (documents && documentId && !documents.some((d) => d.id === documentId)) {
+      setSearchParams((p) => {
+        const next = new URLSearchParams(p);
+        next.delete("documentId");
+        return next;
+      });
+    }
+  }, [documents, documentId, setSearchParams]);
+
   /* Load conversation on URL param change */
   useEffect(() => {
     if (convIdParam) {
-      getConversation(convIdParam).then((c) => {
-        setConversationId(c.id);
-        setMessages(c.messages);
-      });
+      getConversation(convIdParam)
+        .then((c) => {
+          setConversationId(c.id);
+          setMessages(c.messages);
+        })
+        .catch(() => {
+          setMessages([]);
+          setConversationId(null);
+          setSearchParams({});
+        });
     } else {
       setMessages([]);
       setConversationId(null);
     }
-  }, [convIdParam]);
+  }, [convIdParam, setSearchParams]);
 
   /* Scroll to bottom on new messages */
   useEffect(() => {

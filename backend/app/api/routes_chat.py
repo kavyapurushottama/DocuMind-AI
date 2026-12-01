@@ -146,13 +146,20 @@ def ask_stream(data: AskRequest, db: Session = Depends(get_db), current_user: Us
 
     target_doc_id = data.document_id or conversation.document_id
 
-    citations, token_generator = stream_answer_question(
-        question=sanitized_question,
-        user_id=str(current_user.id),
-        document_id=str(target_doc_id) if target_doc_id else None,
-        has_documents=has_docs,
-        chat_history=chat_history,
-    )
+    try:
+        citations, token_generator = stream_answer_question(
+            question=sanitized_question,
+            user_id=str(current_user.id),
+            document_id=str(target_doc_id) if target_doc_id else None,
+            has_documents=has_docs,
+            chat_history=chat_history,
+        )
+    except Exception as e:
+        logger.exception(f"Error while preparing stream response for user {current_user.id}: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Knowledge base search is temporarily unavailable. Please try again in a moment.",
+        ) from e
 
     conv_id_str = str(conversation.id)
     citations_json = [c.model_dump() for c in citations] if citations else []

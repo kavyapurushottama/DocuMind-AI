@@ -40,9 +40,9 @@ services:
       - key: GEMINI_API_KEY
         sync: false          # set in Render dashboard (secret, optional)
       - key: GROQ_MODEL
-        value: llama-3.3-70b-versatile
+        value: qwen/qwen3.8-27b
       - key: GEMINI_MODEL
-        value: gemini-1.5-flash
+        value: gemini-3.8-flash
 
       # Authentication
       - key: JWT_SECRET
@@ -58,6 +58,6 @@ services:
 
       # Storage & Upload limits
       - key: MAX_UPLOAD_MB
-        value: "10"
+        value: "25"
       - key: UPLOAD_DIR
         value: ./uploads

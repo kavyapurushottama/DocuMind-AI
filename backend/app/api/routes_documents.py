@@ -150,6 +150,9 @@ def process_document(document_id: str) -> None:
         doc.status_detail = "Storing vector index in Qdrant store..."
         db.commit()
 
+        if vectors:
+            vector_store.ensure_collection(vector_size=len(vectors[0]))
+
         try:
             vector_store.delete_document_chunks(
                 str(doc.id),
@@ -161,7 +164,7 @@ def process_document(document_id: str) -> None:
                 doc.id,
             )
             raise RuntimeError(
-                f"Could not prepare document {doc.id} for reindexing"
+                "Vector store unavailable while preparing document for indexing"
             ) from e
 
         vector_store.upsert_chunks(
@@ -188,8 +191,12 @@ def process_document(document_id: str) -> None:
         if doc:
             doc.status = DocumentStatus.FAILED
             doc.status_detail = None
-            # Sanitize error message returned to user
-            doc.error_message = "Document processing failed during ingestion. Please verify file format or retry."
+            err_str = f"{type(e).__name__}: {e}".lower()
+            # Sanitize error message returned to user while distinguishing infra outages from file errors
+            if any(k in err_str for k in ("qdrant", "vector store", "connect", "timeout", "10054")):
+                doc.error_message = "Vector database is temporarily unreachable. Please retry in a moment."
+            else:
+                doc.error_message = "Document processing failed during ingestion. Please verify file format or retry."
             db.commit()
     finally:
         import gc

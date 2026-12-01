@@ -24,6 +24,11 @@ export async function deleteDocument(id: string): Promise<void> {
   await apiClient.delete(`/api/documents/${id}`);
 }
 
+export async function retryDocument(id: string): Promise<DocumentItem> {
+  const { data } = await apiClient.post(`/api/documents/${id}/retry`);
+  return data;
+}
+
 export async function getDashboardStats(): Promise<DashboardStats> {
   const { data } = await apiClient.get("/api/documents/dashboard/stats");
   return data;

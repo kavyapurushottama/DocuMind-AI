@@ -47,6 +47,13 @@ export async function askQuestionStream(
   });
 
   if (!response.ok) {
+    if (response.status === 401) {
+      localStorage.removeItem("docmind_token");
+      if (typeof window !== "undefined" && window.location.pathname !== "/login") {
+        window.location.href = "/login";
+      }
+      throw new Error("Session expired. Please log in again.");
+    }
     let msg = `Request failed with status ${response.status}`;
     try {
       const errJson = await response.json();

@@ -37,9 +37,15 @@ function formatBytes(bytes: number) {
 export default function DocumentCard({
   doc,
   onDelete,
+  onRetry,
+  isDeleting = false,
+  isRetrying = false,
 }: {
   doc: DocumentItem;
   onDelete?: (id: string) => void;
+  onRetry?: (id: string) => void;
+  isDeleting?: boolean;
+  isRetrying?: boolean;
 }) {
   const s = STATUS_CONFIG[doc.status] ?? STATUS_CONFIG.pending;
 
@@ -99,9 +105,26 @@ export default function DocumentCard({
             </svg>
           </Link>
         )}
+        {doc.status === "failed" && onRetry && (
+          <button
+            type="button"
+            disabled={isRetrying || isDeleting}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onRetry(doc.id);
+            }}
+            id={`doc-retry-${doc.id}`}
+            className="flex items-center gap-1 rounded-xl bg-amber-50 px-3 py-1.5 text-xs font-semibold text-warning transition hover:bg-warning hover:text-white disabled:opacity-50"
+            title="Retry ingestion"
+          >
+            {isRetrying ? "Retrying..." : "Retry"}
+          </button>
+        )}
         {onDelete && (
           <button
             type="button"
+            disabled={isDeleting || isRetrying}
             onClick={(e) => {
               e.preventDefault();
               e.stopPropagation();
@@ -110,7 +133,7 @@ export default function DocumentCard({
               }
             }}
             id={`doc-delete-${doc.id}`}
-            className="flex items-center justify-center rounded-xl p-2 text-t3 transition hover:bg-red-50 hover:text-danger hover:scale-105"
+            className="flex items-center justify-center rounded-xl p-2 text-t3 transition hover:bg-red-50 hover:text-danger hover:scale-105 disabled:opacity-40 disabled:pointer-events-none"
             title="Delete document"
             aria-label="Delete document"
           >

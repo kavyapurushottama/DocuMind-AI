@@ -114,7 +114,7 @@ def _call_gemini(user_prompt: str, chat_history: list[dict] | None = None, syste
     prompt_parts.append(f"User: {user_prompt}")
     full_prompt = "\n\n".join(prompt_parts)
 
-    candidate_models = [settings.GEMINI_MODEL, "gemini-3.8-flash", "gemini-2.5-flash", "gemini-1.5-flash"]
+    candidate_models = [settings.GEMINI_MODEL, "gemini-3.8-flash"]
     seen = set()
     models_to_try = [m for m in candidate_models if m and not (m in seen or seen.add(m))]
 
@@ -302,7 +302,7 @@ def stream_generate_answer(
         prompt_parts.append(f"User: {user_prompt}")
         full_prompt = "\n\n".join(prompt_parts)
 
-        candidate_gemini = [settings.GEMINI_MODEL, "gemini-3.8-flash", "gemini-2.5-flash", "gemini-1.5-flash"]
+        candidate_gemini = [settings.GEMINI_MODEL, "gemini-3.8-flash"]
         seen_gemini = set()
         models_gemini = [m for m in candidate_gemini if m and not (m in seen_gemini or seen_gemini.add(m))]
 

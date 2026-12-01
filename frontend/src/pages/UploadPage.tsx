@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { deleteDocument, listDocuments, uploadDocument } from "../api/documents";
+import { deleteDocument, listDocuments, retryDocument, uploadDocument } from "../api/documents";
 import FileUploader from "../components/FileUploader";
 import DocumentCard from "../components/DocumentCard";
 
@@ -32,12 +32,35 @@ export default function UploadPage() {
 
   const deleteMutation = useMutation({
     mutationFn: deleteDocument,
-    onSuccess: () => {
+    onSuccess: (_data, deletedId) => {
+      queryClient.setQueryData(["documents"], (old: Awaited<ReturnType<typeof listDocuments>> | undefined) =>
+        old ? old.filter((d) => d.id !== deletedId) : old
+      );
       queryClient.invalidateQueries({ queryKey: ["documents"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
     },
-    onError: (err: any) => {
+    onError: (err: any, deletedId) => {
+      if (err?.response?.status === 404) {
+        queryClient.setQueryData(["documents"], (old: Awaited<ReturnType<typeof listDocuments>> | undefined) =>
+          old ? old.filter((d) => d.id !== deletedId) : old
+        );
+        queryClient.invalidateQueries({ queryKey: ["documents"] });
+        queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+        return;
+      }
       setError(err?.response?.data?.detail || "Failed to delete document. Please try again.");
+    },
+  });
+
+  const retryMutation = useMutation({
+    mutationFn: retryDocument,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["documents"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      setError("");
+    },
+    onError: (err: any) => {
+      setError(err?.response?.data?.detail || "Failed to retry processing. Please try again.");
     },
   });
 
@@ -109,7 +132,13 @@ export default function UploadPage() {
           <div className="space-y-3">
             {documents.map((doc, i) => (
               <div key={doc.id} className="animate-fade-up" style={{ animationDelay: `${i * 40}ms` }}>
-                <DocumentCard doc={doc} onDelete={(id) => deleteMutation.mutate(id)} />
+                <DocumentCard
+                  doc={doc}
+                  onDelete={(id) => deleteMutation.mutate(id)}
+                  onRetry={(id) => retryMutation.mutate(id)}
+                  isDeleting={deleteMutation.isPending && deleteMutation.variables === doc.id}
+                  isRetrying={retryMutation.isPending && retryMutation.variables === doc.id}
+                />
               </div>
             ))}
           </div>

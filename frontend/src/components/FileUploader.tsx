@@ -69,7 +69,10 @@ export default function FileUploader({
         type="file"
         accept={ACCEPTED}
         className="hidden"
-        onChange={(e) => handleFiles(e.target.files)}
+        onChange={(e) => {
+          handleFiles(e.target.files);
+          e.target.value = "";
+        }}
       />
 
       {uploading ? (

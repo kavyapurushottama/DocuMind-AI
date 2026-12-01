@@ -116,40 +116,52 @@ def extract_entities_and_relations(text: str) -> KnowledgeGraphData:
 
     # Try Groq if configured
     if settings.GROQ_API_KEY:
-        try:
-            from groq import Groq
-            client = Groq(api_key=settings.GROQ_API_KEY)
-            res = client.chat.completions.create(
-                model=settings.GROQ_MODEL,
-                messages=[
-                    {"role": "system", "content": KG_EXTRACTION_SYSTEM_PROMPT},
-                    {"role": "user", "content": user_prompt}
-                ],
-                temperature=0.0,
-                response_format={"type": "json_object"} if "llama-3" in settings.GROQ_MODEL else None
-            )
-            raw_response = res.choices[0].message.content
-        except Exception as e:
-            logger.warning(f"Groq KG extraction failed: {e}")
+        from groq import Groq
+        client = Groq(api_key=settings.GROQ_API_KEY)
+        candidate_groq = [settings.GROQ_MODEL, "qwen/qwen3.8-27b", "openai/gpt-oss-20b"]
+        seen_groq = set()
+        models_groq = [m for m in candidate_groq if m and not (m in seen_groq or seen_groq.add(m))]
+        for model_name in models_groq:
+            try:
+                res = client.chat.completions.create(
+                    model=model_name,
+                    messages=[
+                        {"role": "system", "content": KG_EXTRACTION_SYSTEM_PROMPT},
+                        {"role": "user", "content": user_prompt}
+                    ],
+                    temperature=0.0,
+                    response_format={"type": "json_object"} if "llama-3" in model_name else None
+                )
+                raw_response = res.choices[0].message.content
+                if raw_response:
+                    break
+            except Exception as e:
+                logger.warning(f"Groq KG extraction with '{model_name}' failed: {e}")
 
     # Try Gemini if configured
     if not raw_response and settings.GEMINI_API_KEY:
-        try:
-            from google import genai
-            from google.genai import types
-            client = genai.Client(api_key=settings.GEMINI_API_KEY)
-            res = client.models.generate_content(
-                model=settings.GEMINI_MODEL,
-                contents=user_prompt,
-                config=types.GenerateContentConfig(
-                    system_instruction=KG_EXTRACTION_SYSTEM_PROMPT,
-                    temperature=0.0,
-                    response_mime_type="application/json"
+        from google import genai
+        from google.genai import types
+        client = genai.Client(api_key=settings.GEMINI_API_KEY)
+        candidate_gemini = [settings.GEMINI_MODEL, "gemini-3.8-flash"]
+        seen_gemini = set()
+        models_gemini = [m for m in candidate_gemini if m and not (m in seen_gemini or seen_gemini.add(m))]
+        for model_name in models_gemini:
+            try:
+                res = client.models.generate_content(
+                    model=model_name,
+                    contents=user_prompt,
+                    config=types.GenerateContentConfig(
+                        system_instruction=KG_EXTRACTION_SYSTEM_PROMPT,
+                        temperature=0.0,
+                        response_mime_type="application/json"
+                    )
                 )
-            )
-            raw_response = res.text
-        except Exception as e:
-            logger.warning(f"Gemini KG extraction failed: {e}")
+                raw_response = res.text
+                if raw_response:
+                    break
+            except Exception as e:
+                logger.warning(f"Gemini KG extraction with '{model_name}' failed: {e}")
 
     # Parse LLM JSON output if available
     if raw_response:

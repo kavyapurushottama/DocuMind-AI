@@ -120,6 +120,17 @@ def ensure_collection(vector_size: int = 384) -> None:
             ),
         )
 
+    # Ensure payload indexes exist for tenant- and document-scoped filtering on Qdrant Cloud
+    for field_name in ("user_id", "document_id"):
+        try:
+            client.create_payload_index(
+                collection_name=settings.QDRANT_COLLECTION,
+                field_name=field_name,
+                field_schema=qmodels.PayloadSchemaType.KEYWORD,
+            )
+        except Exception:
+            pass
+
 
 def upsert_chunks(
     document_id: str,
@@ -252,23 +263,34 @@ def delete_document_chunks(document_id: str, user_id: str) -> None:
     """Delete vector chunks belonging to a specific user's document."""
     client = get_client()
 
-    client.delete(
-        collection_name=settings.QDRANT_COLLECTION,
-        points_selector=qmodels.FilterSelector(
-            filter=qmodels.Filter(
-                must=[
-                    qmodels.FieldCondition(
-                        key="document_id",
-                        match=qmodels.MatchValue(value=document_id),
-                    ),
-                    qmodels.FieldCondition(
-                        key="user_id",
-                        match=qmodels.MatchValue(value=user_id),
-                    ),
-                ]
+    try:
+        client.delete(
+            collection_name=settings.QDRANT_COLLECTION,
+            points_selector=qmodels.FilterSelector(
+                filter=qmodels.Filter(
+                    must=[
+                        qmodels.FieldCondition(
+                            key="document_id",
+                            match=qmodels.MatchValue(value=document_id),
+                        ),
+                        qmodels.FieldCondition(
+                            key="user_id",
+                            match=qmodels.MatchValue(value=user_id),
+                        ),
+                    ]
+                )
+            ),
+        )
+    except Exception as e:
+        msg = str(e).lower()
+        if "not found" in msg or "doesn't exist" in msg:
+            logger.info(
+                "Qdrant collection '%s' not found while deleting chunks for document %s; nothing to delete.",
+                settings.QDRANT_COLLECTION,
+                document_id,
             )
-        ),
-    )
+            return
+        raise
 
     logger.info(
         "Deleted vector chunks for document %s belonging to user %s.",
