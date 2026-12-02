@@ -97,7 +97,7 @@ export default function DashboardPage() {
     queryFn: listDocuments,
     staleTime: 5000,
     refetchInterval: (query) => {
-      if (query.state.status === "error") return false;
+      if (query.state.errorUpdateCount > 5) return false;
       const docs = query.state.data as any[] | undefined;
       const stillWorking = docs?.some((d) => d.status === "pending" || d.status === "processing");
       return stillWorking ? 10000 : false;

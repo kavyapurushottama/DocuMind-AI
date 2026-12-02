@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 import logging
 import mimetypes
 import os
@@ -25,6 +26,9 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/documents", tags=["documents"])
 
+_SERVER_START_TIME = datetime.now(timezone.utc)
+_ACTIVE_INGESTION_IDS: set[str] = set()
+
 ALLOWED_EXTENSIONS = {"pdf", "docx", "txt", "md"}
 
 EXTRACTORS = {
@@ -44,6 +48,7 @@ def process_document(document_id: str) -> None:
     The universal ingestion pipeline, run as a background task:
     extract -> clean -> chunk -> embed -> store.
     """
+    _ACTIVE_INGESTION_IDS.add(document_id)
     db = SessionLocal()
     storage = get_storage_service()
     try:
@@ -84,7 +89,9 @@ def process_document(document_id: str) -> None:
         doc.status_detail = "Generating sliding window text chunks..."
         db.commit()
 
+        page_count = len(pages)
         chunks = chunk_pages(pages)
+        del pages
         gc.collect()
         if not chunks:
             doc.status = DocumentStatus.FAILED
@@ -95,7 +102,7 @@ def process_document(document_id: str) -> None:
 
         # Extract and persist Knowledge Graph triples for multi-hop relational reasoning
         try:
-            from app.services.knowledge_graph import extract_entities_and_relations, get_user_graph
+            from app.services.knowledge_graph import extract_entities_and_relations, invalidate_user_graph_cache
             from app.models.knowledge_graph import DocumentEntity, DocumentRelationship
             sample_text = " ".join([c.text for c in chunks[:4]])
             kg_data = extract_entities_and_relations(sample_text)
@@ -125,9 +132,7 @@ def process_document(document_id: str) -> None:
                 ))
 
             db.commit()
-            from app.services.knowledge_graph import invalidate_user_graph_cache
             invalidate_user_graph_cache(str(doc.user_id))
-            user_kg = get_user_graph(str(doc.user_id), db=db)
         except Exception as kg_err:
             logger.warning("Knowledge Graph extraction/persistence notice: %s", kg_err)
 
@@ -136,16 +141,17 @@ def process_document(document_id: str) -> None:
 
         import time
 
-        # Micro-batch embedding generation (8 chunks per batch) with CPU yielding
-        BATCH_SIZE = 8
+        # Micro-batch embedding generation (2 chunks per batch) to keep peak RAM minimal on 512MB containers
+        BATCH_SIZE = 2
         chunk_texts = [c.text for c in chunks]
         vectors = []
         for i in range(0, len(chunk_texts), BATCH_SIZE):
             batch = chunk_texts[i : i + BATCH_SIZE]
             batch_vecs = embedding_service.embed_texts(batch)
             vectors.extend(batch_vecs)
-            time.sleep(0.05)
+            time.sleep(0.02)
             gc.collect()
+        del chunk_texts
 
         doc.status_detail = "Storing vector index in Qdrant store..."
         db.commit()
@@ -167,6 +173,7 @@ def process_document(document_id: str) -> None:
                 "Vector store unavailable while preparing document for indexing"
             ) from e
 
+        chunk_count = len(chunks)
         vector_store.upsert_chunks(
             document_id=str(doc.id),
             user_id=str(doc.user_id),
@@ -176,10 +183,12 @@ def process_document(document_id: str) -> None:
             chunk_indices=[c.chunk_index for c in chunks],
             vectors=vectors,
         )
+        del vectors
+        del chunks
         gc.collect()
 
-        doc.page_count = len(pages)
-        doc.chunk_count = len(chunks)
+        doc.page_count = page_count
+        doc.chunk_count = chunk_count
         doc.status = DocumentStatus.READY
         doc.status_detail = None
         doc.error_message = None
@@ -200,6 +209,7 @@ def process_document(document_id: str) -> None:
             db.commit()
     finally:
         import gc
+        _ACTIVE_INGESTION_IDS.discard(document_id)
         gc.collect()
         db.close()
 
@@ -211,7 +221,8 @@ async def upload_document(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    ext = _extension(file.filename)
+    filename = file.filename or ""
+    ext = _extension(filename)
     if ext not in ALLOWED_EXTENSIONS:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -263,7 +274,7 @@ async def upload_document(
     doc = Document(
         id=doc_id,
         user_id=current_user.id,
-        filename=file.filename,
+        filename=filename,
         file_type=ext,
         file_path=file_path,
         file_size_bytes=len(contents),
@@ -278,30 +289,38 @@ async def upload_document(
     db.add(doc_file)
     db.commit()
     db.refresh(doc)
+    del contents
 
+    _ACTIVE_INGESTION_IDS.add(str(doc.id))
     background_tasks.add_task(process_document, str(doc.id))
     return doc
 
 
 def _auto_cleanup_stuck_documents(db: Session, user_id: uuid.UUID) -> None:
-    """Auto-recovers any document frozen in processing state from an old server build/deploy."""
+    """Auto-recovers any document frozen in processing state from a dead worker or server restart."""
     try:
-        from datetime import datetime, timezone, timedelta
         cutoff = datetime.now(timezone.utc) - timedelta(minutes=10)
-        stuck_docs = (
+        pending_or_processing = (
             db.query(Document)
             .filter(
                 Document.user_id == user_id,
                 Document.status.in_([DocumentStatus.PROCESSING, DocumentStatus.PENDING]),
-                Document.created_at < cutoff,
             )
             .all()
         )
-        if stuck_docs:
-            for doc in stuck_docs:
+        changed = False
+        for doc in pending_or_processing:
+            if str(doc.id) in _ACTIVE_INGESTION_IDS:
+                continue
+            created = doc.created_at
+            if created and created.tzinfo is None:
+                created = created.replace(tzinfo=timezone.utc)
+            if created is None or created < _SERVER_START_TIME or created < cutoff:
                 doc.status = DocumentStatus.FAILED
                 doc.status_detail = None
-                doc.error_message = "Ingestion timed out on previous server build. Please retry processing."
+                doc.error_message = "Ingestion was interrupted by a server restart. Please click Retry."
+                changed = True
+        if changed:
             db.commit()
     except Exception as e:
         logger.warning("Auto cleanup stuck documents failed: %s", e)
@@ -380,6 +399,7 @@ def retry_document(
     from app.services.knowledge_graph import invalidate_user_graph_cache
     invalidate_user_graph_cache(str(current_user.id))
 
+    _ACTIVE_INGESTION_IDS.add(str(doc.id))
     background_tasks.add_task(process_document, str(doc.id))
     return doc
 

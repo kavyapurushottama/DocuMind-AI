@@ -196,10 +196,12 @@ def upsert_chunks(
         )
 
     # Errors deliberately propagate. Never retry against local storage.
-    client.upsert(
-        collection_name=settings.QDRANT_COLLECTION,
-        points=points,
-    )
+    UPSERT_BATCH_SIZE = 32
+    for i in range(0, len(points), UPSERT_BATCH_SIZE):
+        client.upsert(
+            collection_name=settings.QDRANT_COLLECTION,
+            points=points[i : i + UPSERT_BATCH_SIZE],
+        )
 
     logger.info(
         "Stored %s chunks for document %s.",

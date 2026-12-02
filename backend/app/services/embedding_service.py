@@ -54,14 +54,19 @@ def _get_fastembed():
     if _fastembed_model is None:
         from fastembed import TextEmbedding
         logger.info("Initializing local Fastembed model (%s)...", DEFAULT_MODEL_NAME)
-        _fastembed_model = TextEmbedding(model_name=DEFAULT_MODEL_NAME)
+        # Keep memory footprint bounded on 512MB containers (disable ONNX CPU memory arena)
+        _fastembed_model = TextEmbedding(
+            model_name=DEFAULT_MODEL_NAME,
+            threads=1,
+            enable_cpu_mem_arena=False,
+        )
     return _fastembed_model
 
 
 def _embed_fastembed(texts: list[str]) -> list[list[float]]:
     try:
         model = _get_fastembed()
-        vectors = [list(vec) for vec in model.embed(texts)]
+        vectors = [vec.tolist() for vec in model.embed(texts, batch_size=2)]
         return vectors
     except Exception as e:
         logger.exception("Fastembed generation failed: %s", e)

@@ -117,7 +117,7 @@ def extract_entities_and_relations(text: str) -> KnowledgeGraphData:
     # Try Groq if configured
     if settings.GROQ_API_KEY:
         from groq import Groq
-        client = Groq(api_key=settings.GROQ_API_KEY)
+        client = Groq(api_key=settings.GROQ_API_KEY, timeout=15.0)
         candidate_groq = [settings.GROQ_MODEL, "qwen/qwen3.8-27b", "openai/gpt-oss-20b"]
         seen_groq = set()
         models_groq = [m for m in candidate_groq if m and not (m in seen_groq or seen_groq.add(m))]
