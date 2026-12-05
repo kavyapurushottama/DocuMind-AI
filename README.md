@@ -8,100 +8,68 @@
 [![React](https://img.shields.io/badge/Frontend-React_18_|_Vite-61DAFB.svg?logo=react&logoColor=black)](https://react.dev)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-**DocuMind AI** is an intelligent, multi-tenant document question-answering and research platform. It allows users to upload documents (PDFs, Word documents, Markdown, and plain text), ask questions in natural language, and receive streaming answers grounded in verified page-level citations.
+**DocuMind AI** is a multi-tenant document Q&A platform that combines **dense vector search (Qdrant)** with an **entity-relationship knowledge graph (NetworkX)**. Users upload `.pdf`, `.docx`, `.md`, or `.txt` files and receive real-time streaming answers with 1-click, page-accurate citations.
 
-The platform combines dense vector search with an entity-relationship knowledge graph to answer both direct factual queries and multi-hop questions spanning across separate sections and documents.
+🔗 **Live Demo:** [documind-ai-six-nu.vercel.app](https://documind-ai-six-nu.vercel.app)
 
-**Live Demo**: [https://documind-ai-six-nu.vercel.app](https://documind-ai-six-nu.vercel.app)
-
----
-
-## 🌟 Key Features
-
-* **Multi-Format Document Parsing**: Ingests and processes `.pdf`, `.docx`, `.md`, and `.txt` files with structure-preserving text extraction (PyMuPDF and python-docx).
-* **Page-Accurate Citations with 1-Click Jump**: Every response generates citation chips linking directly to source documents and page numbers. Clicking a citation opens an embedded preview focused on the exact referenced page.
-* **Hybrid Retrieval (Dense Vectors + Knowledge Graph)**: Uses 384-dimensional dense semantic vectors (FastEmbed BGE-small) in Qdrant Cloud alongside a NetworkX directed entity graph stored in PostgreSQL for relational queries.
-* **Real-Time Streaming Responses**: Streams LLM generation token-by-token via Server-Sent Events (SSE) for low-latency feedback.
-* **Multi-Tenant Data Isolation**: User and workspace scoping is enforced across all layers—SQL queries, vector point filters, document downloads, and cache evictions.
-* **Persistent Document & Graph Storage**: Uploaded document files and extracted relationship triples are stored durably in PostgreSQL (Neon), surviving server restarts with local caching for fast rendering.
-* **Security & Guardrails**: Built-in input filtering against prompt injection attacks, sanitized exception handling with correlation IDs, and output redaction for sensitive API credentials.
-* **Defensible Benchmark Suite**: Automated evaluation harness measuring Recall@K, Precision@K, MRR, citation accuracy, and answer correctness on a 30-item test corpus.
+<!-- Uncomment after uploading a 15s GIF to docs/demo.gif
+![DocuMind AI Demo](docs/demo.gif)
+-->
 
 ---
 
-## 🏛️ System Architecture
+## Key Highlights
+
+- **Hybrid RAG (Vectors + Knowledge Graph):** Pairs 384-d `FastEmbed` vectors in Qdrant Cloud with a persistent NetworkX entity graph in PostgreSQL for both factual and multi-hop queries.
+- **1-Click Page Citations & SSE Streaming:** Streams LLM tokens (Groq Llama 3.3 / Gemini 1.5 Flash) via Server-Sent Events with clickable citation chips that jump directly to the referenced page.
+- **Multi-Tenant Security:** Enforces strict user/workspace isolation across SQL, vector filters, and caches, protected by JWT auth, PostgreSQL advisory locks, and prompt-injection guardrails.
+- **Evaluated & Tested:** Verified by an offline 30-question RAG benchmark (**0.983 MRR**, **96.7% citation accuracy**, **91.0% faithfulness**) and **39 automated `pytest` tests** in GitHub Actions CI.
+
+---
+
+## System Architecture
 
 ```mermaid
-flowchart TD
-    subgraph Client ["Client Layer (React 18 + Vite)"]
-        UI["Web Interface (Tailwind CSS)"]
-        DOCX["Client-Side docx-preview"]
-        STATE["TanStack React Query v5"]
-    end
-
-    subgraph Ingress ["Ingress & Security Layer (FastAPI)"]
-        CORS["CORS Middleware"]
-        JWT["JWT Auth & Multi-Tenant Scoping"]
-        SANITIZE["Sanitized Global Exception Handler & Correlation IDs"]
-        GUARD["Guardrails (Prompt Injection & Secret Masking)"]
-        LOCK["Transactional Advisory Locks (Concurrency Protection)"]
-    end
-
-    subgraph Ingestion ["Ingestion Pipeline"]
-        EXTRACT["Document Extractors (PyMuPDF, docx, txt)"]
-        CHUNK["Context-Aware Dynamic Chunker (500 tokens / 50 overlap)"]
-        EMBED["Standardized FastEmbed Model (BAAI/bge-small-en-v1.5, 384-d)"]
-        KG_EXTRACT["Structured LLM Entity/Relation Triple Extractor"]
-    end
-
-    subgraph Storage ["Persistent Storage Tier"]
-        PG[("Neon PostgreSQL: Users, Docs, Files, Entities, Relations")]
-        QDRANT[("Qdrant Cloud: 384-d Vectors with User & Doc Payload Filters")]
-        NX[("NetworkX DiGraph: Entity Graph & Multi-Hop Traversal")]
-        CACHE["Local Working Disk Cache (Re-materialized on Demand)"]
-    end
-
-    subgraph Inference ["Inference & Generation Engine"]
-        ROUTER{"LLM Provider Router"}
-        GROQ["Groq Cloud (Llama 3.3 / Qwen 2.5)"]
-        GEMINI["Google Gemini 1.5 Flash"]
-        SYNTH["Answer Synthesis + Verbatim Page Citations"]
-        SSE["Server-Sent Events (SSE) Token Streamer"]
-    end
-
-    UI -->|REST / SSE Streaming| CORS
-    CORS --> JWT --> SANITIZE --> GUARD --> LOCK
-    LOCK -->|Document Upload| EXTRACT --> CHUNK
-    CHUNK --> EMBED --> QDRANT
-    CHUNK --> KG_EXTRACT --> PG
-    EXTRACT --> PG
-    EXTRACT --> CACHE
-
-    GUARD -->|Chat Query| ROUTER
-    ROUTER -->|Dense Search| QDRANT
-    ROUTER -->|Relational Triples| NX
-    PG -->|Rebuild on Demand| NX
-    QDRANT --> SYNTH
-    NX --> SYNTH
-    SYNTH --> SSE --> UI
+flowchart LR
+    UI["React 18 + Vite<br/>(REST & SSE)"] <--> API["FastAPI Gateway<br/>JWT · Guardrails · Locks"]
+    API -->|Upload| ING["Ingestion<br/>PyMuPDF · FastEmbed<br/>Entity Extractor"]
+    API -->|Query| RAG["Hybrid RAG<br/>Qdrant + NetworkX<br/>Groq / Gemini"]
+    ING --> PG[("Neon PostgreSQL<br/>Files & Graph Triples")]
+    ING --> QD[("Qdrant Cloud<br/>384-d Vectors")]
+    PG -.->|Rebuild| NX[("NetworkX DiGraph")]
+    QD --> RAG
+    NX --> RAG
 ```
 
 ---
 
-## 🛠️ Technology Stack
+## Tech Stack
 
-| Layer | Technology | Purpose |
-| :--- | :--- | :--- |
-| **Backend Framework** | [FastAPI](https://fastapi.tiangolo.com/) (Python 3.11) | High-performance asynchronous REST API and SSE streaming |
-| **Vector Database** | [Qdrant Cloud](https://qdrant.tech/) | Managed vector indexing with payload filtering by tenant and document |
-| **Relational Database** | [Neon PostgreSQL 16](https://neon.tech/) | Persistent storage for users, metadata, binary files, and graph triples |
-| **Database Migrations** | [Alembic](https://alembic.sqlalchemy.org/) | Deterministic, version-controlled database schema migrations |
-| **Embeddings** | [FastEmbed](https://github.com/qdrant/fastembed) (`BAAI/bge-small-en-v1.5`) | Local, standardized 384-dimensional dense embedding generation |
-| **Knowledge Graph** | [NetworkX](https://networkx.org/) | In-memory directed graph construction and multi-hop pathfinding |
-| **LLM Inference** | [Groq](https://groq.com/) / [Google Gemini](https://ai.google.dev/) | Primary generation via Llama 3.3 70B, with Gemini 1.5 Flash support |
-| **Frontend UI** | [React 18](https://react.dev/), [Vite](https://vitejs.dev/), [Tailwind CSS](https://tailwindcss.com/) | Responsive interface with dark accent gradients and live token rendering |
-| **State & Data Fetching** | [TanStack React Query v5](https://tanstack.com/query) | Server-state caching, background refetching, and optimistic updates |
-| **Document Parsing** | [PyMuPDF (fitz)](https://pymupdf.readthedocs.io/), [python-docx](https://python-docx.readthedocs.io/) | High-speed text and layout extraction from PDF and Word files |
+- **Backend:** FastAPI (Python 3.11), SQLAlchemy, Alembic, PyMuPDF, python-docx
+- **AI & Retrieval:** FastEmbed (`bge-small-en-v1.5`), Qdrant Cloud, NetworkX, Groq (Llama 3.3 70B), Gemini 1.5 Flash
+- **Database:** Neon PostgreSQL 16
+- **Frontend:** React 18, TypeScript, Vite, Tailwind CSS, TanStack React Query v5
+
+---
+
+## Quick Start
+
+**Prerequisites:** Python 3.11+, Node.js 20+, PostgreSQL (or Neon), Qdrant Cloud.
+
+```bash
+# 1. Clone and configure environment
+git clone https://github.com/kavyapurushottama/DocuMind-AI.git
+cd DocuMind-AI
+cp .env.example .env  # Add DATABASE_URL, QDRANT_URL, QDRANT_API_KEY, GROQ_API_KEY, JWT_SECRET
+
+# 2. Run Backend (http://localhost:8000/docs)
+cd backend && python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt && alembic upgrade head
+uvicorn app.main:app --reload --port 8000
+
+# 3. Run Frontend (http://localhost:5173)
+cd ../frontend && npm install && npm run dev
+```
 
 ---
 
@@ -119,6 +87,8 @@ Retrieval is tested against the production `BAAI/bge-small-en-v1.5` 384-dimensio
 | **Citation Accuracy** | **96.7%** | **96.7%** | Precision of citation badges against source document text and page number |
 | **Answer Correctness** | **100.0%** | **100.0%** | Factual alignment with ground-truth reference answers |
 | **Faithfulness** | 90.3% | **91.0%** | Freedom from hallucination; claims strictly supported by retrieved context |
+
+**Design Note:** Although Top-K=3 already achieved 100% recall on the 30-item corpus, the tuned configuration (Chunk=500, Top-K=5 + Rerank) was selected for production to reduce chunk noise and improve answer faithfulness (90.3% → 91.0%) on denser documents.
 
 To run the evaluation:
 ```bash
@@ -163,65 +133,6 @@ DocuMind AI/
 
 ---
 
-## 🚀 Getting Started
-
-### Prerequisites
-* **Python 3.11+**
-* **Node.js 20+**
-* **PostgreSQL** (local or [Neon](https://neon.tech/))
-* **Qdrant** (local or [Qdrant Cloud](https://cloud.qdrant.io/))
-
-### 1. Clone the Repository
-```bash
-git clone https://github.com/kavyapurushottama/DocuMind-AI.git
-cd DocuMind-AI
-```
-
-### 2. Configure Environment Variables
-Copy `.env.example` to `.env` in both `backend` and root directories:
-```bash
-cp .env.example .env
-```
-Provide your database URL, Qdrant endpoint, and LLM API keys:
-```env
-DATABASE_URL=postgresql://user:pass@host/dbname?sslmode=require
-QDRANT_URL=https://your-cluster.qdrant.io
-QDRANT_API_KEY=your-qdrant-api-key
-GROQ_API_KEY=your-groq-api-key
-JWT_SECRET=your-random-secret-key
-```
-
-### 3. Backend Setup
-```bash
-cd backend
-python -m venv .venv
-
-# On macOS/Linux:
-source .venv/bin/activate
-# On Windows:
-.\.venv\Scripts\activate
-
-pip install -r requirements.txt
-
-# Run database migrations
-alembic upgrade head
-
-# Start development server
-uvicorn app.main:app --reload --port 8000
-```
-Backend will be live at `http://localhost:8000` (API documentation at `http://localhost:8000/docs`).
-
-### 4. Frontend Setup
-In a separate terminal window:
-```bash
-cd frontend
-npm install
-npm run dev
-```
-Open [http://localhost:5173](http://localhost:5173) in your browser.
-
----
-
 ## 🧪 Testing
 
 Run the test suite locally:
@@ -233,13 +144,4 @@ GitHub Actions automatically runs backend test suites, evaluation sanity checks,
 
 ---
 
-## 📖 Architecture & Design Documentation
 
-For a detailed technical walkthrough of design trade-offs, vector drift prevention, knowledge graph persistence, and common interview questions:
-👉 [Technical Architecture & Interview Guide](docs/ARCHITECTURE_AND_INTERVIEW_GUIDE.md)
-
----
-
-## 📄 License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
